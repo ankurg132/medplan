@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MedPlan</string>
+    <string name="channel_doses">Dose reminders</string>
+    <string name="channel_doses_desc">Alerts when a dose is due, until you mark it or the window ends.</string>
+    <string name="channel_supply">Supply</string>
+    <string name="action_taken">Taken</string>
+    <string name="action_snooze">Snooze</string>
+    <string name="supply_title">Running low</string>
+    <string name="supply_body">%1$s has %2$d left.</string>
+    <string name="reminder_text">%1$s</string>
+</resources>
