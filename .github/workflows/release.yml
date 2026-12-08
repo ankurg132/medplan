@@ -1,0 +1,113 @@
+name: Release APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    name: Build release APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages
+        run: sdkmanager --install "platforms;android-37.1" "build-tools;37.0.0"
+
+      - name: Resolve version
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "MEDPLAN_VERSION_NAME=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          else
+            echo "MEDPLAN_VERSION_NAME=1.0.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          fi
+          echo "MEDPLAN_VERSION_CODE=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+
+      - name: Prepare signing key
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          keystore="${RUNNER_TEMP}/medplan-release.jks"
+          if [ -n "${KEYSTORE_BASE64}" ]; then
+            printf '%s' "${KEYSTORE_BASE64}" | base64 -d > "${keystore}"
+            echo "MEDPLAN_KEYSTORE=${keystore}" >> "$GITHUB_ENV"
+            echo "MEDPLAN_KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD}" >> "$GITHUB_ENV"
+            echo "MEDPLAN_KEY_ALIAS=${KEY_ALIAS}" >> "$GITHUB_ENV"
+            echo "MEDPLAN_KEY_PASSWORD=${KEY_PASSWORD}" >> "$GITHUB_ENV"
+            echo "note=Signed with the repository release key." >> "$GITHUB_OUTPUT"
+          else
+            keytool -genkeypair -v \
+              -keystore "${keystore}" \
+              -storepass medplan-ci \
+              -keypass medplan-ci \
+              -alias medplan \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=MedPlan CI, O=MedPlan, C=US"
+            echo "MEDPLAN_KEYSTORE=${keystore}" >> "$GITHUB_ENV"
+            echo "MEDPLAN_KEYSTORE_PASSWORD=medplan-ci" >> "$GITHUB_ENV"
+            echo "MEDPLAN_KEY_ALIAS=medplan" >> "$GITHUB_ENV"
+            echo "MEDPLAN_KEY_PASSWORD=medplan-ci" >> "$GITHUB_ENV"
+            echo "note=Signed with a one-off CI key. Add the keystore secrets so later releases can update this install." >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build release APK
+        run: chmod +x ./gradlew && ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Name the APK
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          apk="$(find app/build/outputs/apk/release -type f -name '*.apk' -print -quit)"
+          cp "${apk}" "dist/MedPlan-${MEDPLAN_VERSION_NAME}.apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MedPlan-${{ env.MEDPLAN_VERSION_NAME }}
+          path: dist/MedPlan-*.apk
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/MedPlan-*.apk
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          body: |
+            Install MedPlan-${{ env.MEDPLAN_VERSION_NAME }}.apk on Android 8.0 or newer.
+            Allow notifications and exact alarms so dose reminders can fire on time.
+
+            ${{ steps.signing.outputs.note }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

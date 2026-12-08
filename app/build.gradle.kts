@@ -9,16 +9,34 @@ android {
     compileSdk = 37
     compileSdkMinor = 1
 
+    val releaseKeystore = System.getenv("MEDPLAN_KEYSTORE").orEmpty()
+    val releaseVersionCode = System.getenv("MEDPLAN_VERSION_CODE")?.toIntOrNull() ?: 1
+    val releaseVersionName = System.getenv("MEDPLAN_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0"
+
     defaultConfig {
         applicationId = "com.example.medplan"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = releaseVersionCode
+        versionName = releaseVersionName
+    }
+
+    signingConfigs {
+        if (releaseKeystore.isNotBlank()) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = System.getenv("MEDPLAN_KEYSTORE_PASSWORD").orEmpty()
+                keyAlias = System.getenv("MEDPLAN_KEY_ALIAS").orEmpty()
+                keyPassword = System.getenv("MEDPLAN_KEY_PASSWORD").orEmpty()
+            }
+        }
     }
 
     buildTypes {
         release {
+            if (releaseKeystore.isNotBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
